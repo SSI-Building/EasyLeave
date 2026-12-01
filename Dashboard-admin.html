@@ -1625,6 +1625,80 @@
             text-shadow: none !important;
         }
         /* ==================== UI Mode & Theme Layout Styles ==================== */
+
+
+        /* ==================== Duplicate Record Delete Column ==================== */
+        .gear-toggle-btn {
+            background: rgba(255, 255, 255, 0.16);
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            color: #ffffff;
+            width: 26px;
+            height: 26px;
+            border-radius: 50%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            margin-left: 6px;
+            font-size: 0.82rem;
+            transition: all 0.25s ease;
+            vertical-align: middle;
+        }
+        .gear-toggle-btn:hover {
+            background: rgba(255, 255, 255, 0.32);
+            transform: rotate(60deg);
+        }
+        .gear-toggle-btn.active {
+            background: #ef4444;
+            border-color: #fca5a5;
+            transform: rotate(90deg);
+            box-shadow: 0 0 8px rgba(239, 68, 68, 0.6);
+        }
+
+        /* ซ่อนคอลัมน์ลบเป็นค่าเริ่มต้น จะเปิดเมื่อมีคลาส .show-delete-col บนตาราง */
+        #dataTable .delete-col-cell {
+            display: none;
+        }
+        #dataTable.show-delete-col .delete-col-cell {
+            display: table-cell;
+        }
+        body[data-ui-layout="cards"] #dataTable.show-delete-col tbody td.delete-col-cell {
+            display: flex;
+        }
+
+        .dup-badge {
+            display: inline-block;
+            background: #fef2f2;
+            color: #dc2626;
+            border: 1px solid #fecaca;
+            font-size: 0.72rem;
+            font-weight: 600;
+            padding: 1px 7px;
+            border-radius: 999px;
+            margin-bottom: 4px;
+            animation: pulseBadge 1.8s infinite;
+        }
+        .btn-delete-record {
+            background: #ef4444;
+            color: #ffffff;
+            border: none;
+            padding: 5px 10px;
+            border-radius: 8px;
+            font-size: 0.78rem;
+            font-weight: 600;
+            font-family: 'Kanit', sans-serif;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            transition: all 0.15s ease;
+        }
+        .btn-delete-record:hover {
+            background: #dc2626;
+            transform: translateY(-1px);
+            box-shadow: 0 3px 8px rgba(239, 68, 68, 0.28);
+        }
+
 .workspace-body {
     display: flex;
     flex-direction: column;
@@ -2107,7 +2181,15 @@ body[data-ui-layout="cards"] #dataTable tbody td[data-label="ดำเนิน�
                                     <th><i class="fas fa-hourglass-half"></i> จำนวนวันลา</th>
                                     <th><i class="fas fa-check-circle"></i> สถานะ</th>
                                     <th><i class="fas fa-file-signature"></i> วันที่ยื่นคำร้อง</th>
-                                    <th><i class="fas fa-cogs"></i> ดำเนินการ</th>
+                                    <th>
+                                        <i class="fas fa-cogs"></i> ดำเนินการ
+                                        <button type="button" id="toggleDeleteColBtn" class="gear-toggle-btn" onclick="toggleDeleteColumnMode()" title="เปิด/ปิด โหมดลบรายการซ้ำ">
+                                            <i class="fas fa-cog"></i>
+                                        </button>
+                                    </th>
+                                    <th class="delete-col-cell" style="background: #991b1b !important;">
+                                        <i class="fas fa-trash-alt"></i> ลบรายการ
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody></tbody>
@@ -2536,7 +2618,7 @@ body[data-ui-layout="cards"] #dataTable tbody td[data-label="ดำเนิน�
                 const tableBody = dataTable.querySelector('tbody');
                 tableBody.innerHTML = '';
                 if (data.length === 0) {
-                    tableBody.innerHTML = `<tr><td colspan='12' style='text-align:center; padding:20px;'>ไม่พบข้อมูลที่ตรงกับเงื่อนไข</td></tr>`;
+                    tableBody.innerHTML = `<tr><td colspan='13' style='text-align:center; padding:20px;'>ไม่พบข้อมูลที่ตรงกับเงื่อนไข</td></tr>`;
                     renderPaginationControls(0);
                     return;
                 }
@@ -2605,6 +2687,14 @@ body[data-ui-layout="cards"] #dataTable tbody td[data-label="ดำเนิน�
                     actionTd.setAttribute('data-label', 'ดำเนินการ');
                     renderMultiLevelActionCell(actionTd, rowData);
                     tr.appendChild(actionTd);
+
+                    // ช่องคอลัมน์สำหรับลบรายการซ้ำ (แสดงเมื่อกดรูปเฟือง)
+                    const deleteTd = document.createElement('td');
+                    deleteTd.classList.add('delete-col-cell');
+                    deleteTd.setAttribute('data-label', 'ลบรายการซ้ำ');
+                    renderDeleteActionCell(deleteTd, rowData);
+                    tr.appendChild(deleteTd);
+
                     tableBody.appendChild(tr);
                 });
                 renderPaginationControls(data.length); 
@@ -4832,6 +4922,184 @@ ${memoryText}
                 }
             }, 8000);
         }
+
+
+        // ==================== 11. ระบบเปิดโหมดลบรายการซ้ำ & ยืนยันรหัสผ่าน ====================
+        let isDeleteColumnVisible = false;
+
+        function toggleDeleteColumnMode() {
+            isDeleteColumnVisible = !isDeleteColumnVisible;
+            const tableEl = document.getElementById('dataTable');
+            const gearBtn = document.getElementById('toggleDeleteColBtn');
+
+            if (tableEl) tableEl.classList.toggle('show-delete-col', isDeleteColumnVisible);
+            if (gearBtn) gearBtn.classList.toggle('active', isDeleteColumnVisible);
+        }
+
+        // ตรวจสอบว่ารายการนี้ซ้ำกับแถวอื่นในตารางหรือไม่ (เช็กจาก รหัสพนักงาน + ประเภทการลา + วันที่เริ่มลา)
+        function isDuplicateLeaveRow(targetRow) {
+            const empId = String(targetRow[0] || '').trim();
+            const lType = String(targetRow[4] || '').trim();
+            const startD = normalizeDateToISO(targetRow[5]);
+            if (!empId || !startD) return false;
+
+            let matchCount = 0;
+            for (const r of allData) {
+                if (
+                    String(r[0] || '').trim() === empId &&
+                    String(r[4] || '').trim() === lType &&
+                    normalizeDateToISO(r[5]) === startD
+                ) {
+                    matchCount++;
+                    if (matchCount > 1) return true;
+                }
+            }
+            return false;
+        }
+
+        function renderDeleteActionCell(td, rowData) {
+            td.innerHTML = '';
+            const wrap = document.createElement('div');
+            wrap.style.cssText = 'display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;';
+
+            if (isDuplicateLeaveRow(rowData)) {
+                const badge = document.createElement('span');
+                badge.className = 'dup-badge';
+                badge.innerHTML = `<i class="fas fa-exclamation-triangle"></i> ข้อมูลซ้ำ`;
+                wrap.appendChild(badge);
+            }
+
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'btn-delete-record';
+            delBtn.innerHTML = `<i class="fas fa-trash-alt"></i> ลบ`;
+            delBtn.title = 'ลบรายการนี้ออกจากระบบ';
+            delBtn.onclick = () => confirmAndDeleteLeaveRecord(rowData);
+            wrap.appendChild(delBtn);
+
+            td.appendChild(wrap);
+        }
+
+        async function confirmAndDeleteLeaveRecord(rowData) {
+            const uuid = String(rowData[19] || '').trim();
+            const empId = rowData[0] || '-';
+            const empName = rowData[1] || 'ไม่ระบุชื่อ';
+            const leaveTypeLabel = getLeaveTypeDisplay(rowData[4]);
+            const startDateLabel = typeof formatDateThailand === 'function' ? formatDateThailand(rowData[5]) : (rowData[5] || '-');
+
+            if (!uuid) {
+                Swal.fire({
+                    icon: 'error',
+                    title: 'ไม่พบรหัสอ้างอิง (UUID)',
+                    text: 'รายการนี้ไม่มีรหัส UUID ในคอลัมน์ T จึงไม่สามารถสั่งลบอัตโนมัติได้ครับ',
+                    confirmButtonColor: '#ef4444'
+                });
+                return;
+            }
+
+            const { value: enteredPassword, isConfirmed } = await Swal.fire({
+                title: '🗑️ ยืนยันการลบรายการลา',
+                html: `
+                    <div style="font-family:'Kanit',sans-serif; text-align:left; font-size:0.92rem; line-height:1.6;">
+                        <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:10px; padding:10px 12px; margin-bottom:14px; color:#991b1b;">
+                            <div><b>พนักงาน:</b> ${empName} (${empId})</div>
+                            <div><b>ประเภท:</b> ${leaveTypeLabel}</div>
+                            <div><b>วันที่ลา:</b> ${startDateLabel}</div>
+                        </div>
+                        <label style="font-weight:600; color:#1e293b; display:block; margin-bottom:6px;">
+                            🔒 กรุณากรอกรหัสผ่านเข้าหน้าเว็บเพื่อยืนยันการลบ:
+                        </label>
+                        <input type="password" id="swalDeleteWebPass" class="swal2-input" placeholder="กรอกรหัสผ่าน..." 
+                            style="margin:0; width:100%; box-sizing:border-box; font-family:'Kanit',sans-serif; text-align:center;">
+                    </div>
+                `,
+                showCancelButton: true,
+                confirmButtonText: '<i class="fas fa-trash-alt"></i> ยืนยันการลบ',
+                cancelButtonText: 'ยกเลิก',
+                confirmButtonColor: '#ef4444',
+                cancelButtonColor: '#64748b',
+                reverseButtons: true,
+                didOpen: () => {
+                    const inp = document.getElementById('swalDeleteWebPass');
+                    if (inp) {
+                        inp.focus();
+                        inp.addEventListener('keypress', (e) => {
+                            if (e.key === 'Enter') Swal.clickConfirm();
+                        });
+                    }
+                },
+                preConfirm: () => {
+                    const pwd = document.getElementById('swalDeleteWebPass').value.trim();
+                    if (!pwd) {
+                        Swal.showValidationMessage('⚠️ กรุณากรอกรหัสผ่านก่อนกดยืนยันครับ');
+                        return false;
+                    }
+                    return pwd;
+                }
+            });
+
+            if (!isConfirmed || !enteredPassword) return;
+
+            const loadingOverlay = document.getElementById('loading-overlay');
+            const loadingText = document.querySelector('.loading-text');
+            if (loadingText) loadingText.textContent = 'กำลังตรวจสอบรหัสผ่านและลบข้อมูล...';
+            loadingOverlay.classList.add('visible');
+
+            try {
+                // 1. ตรวจสอบรหัสผ่านเข้าหน้าเว็บผ่านเซิร์ฟเวอร์
+                const verifyRes = await fetch(`${webAppUrl}?action=verifyWebPassword&password=${encodeURIComponent(enteredPassword)}&_t=${Date.now()}`, { cache: 'no-store' });
+                const verifyJson = await verifyRes.json();
+
+                if (verifyJson.status !== 'success') {
+                    loadingOverlay.classList.remove('visible');
+                    Swal.fire({
+                        icon: 'error',
+                        title: 'รหัสผ่านไม่ถูกต้อง',
+                        text: verifyJson.message || 'รหัสผ่านเข้าใช้งานเว็บไม่ถูกต้อง ยกเลิกการลบรายการแล้วครับ',
+                        confirmButtonColor: '#ef4444'
+                    });
+                    return;
+                }
+
+                // 2. ส่งคำสั่งลบแถวข้อมูลไปยัง Google Apps Script
+                const delUrl = `${webAppUrl}?action=deleteLeaveRecord`
+                    + `&uuid=${encodeURIComponent(uuid)}`
+                    + `&adminName=${encodeURIComponent(currentAdminUser.name || 'Admin')}`
+                    + `&_t=${Date.now()}`;
+
+                const delRes = await fetch(delUrl, { cache: 'no-store' });
+                const delJson = await delRes.json();
+
+                if (delJson.status === 'success') {
+                    // ลบออกจากตัวแปรในหน้าเว็บทันทีและอัปเดตตาราง
+                    allData = allData.filter(r => String(r[19] || '').trim() !== uuid);
+                    if (typeof window.filterAndSortData === 'function') {
+                        window.filterAndSortData(true);
+                    }
+                    Swal.fire({
+                        icon: 'success',
+                        title: 'ลบรายการสำเร็จ',
+                        text: `ลบข้อมูลการลาของ "${empName}" เรียบร้อยแล้วครับ`,
+                        timer: 1800,
+                        showConfirmButton: false
+                    });
+                } else {
+                    throw new Error(delJson.message || 'ไม่สามารถลบข้อมูลใน Google Sheets ได้');
+                }
+            } catch (err) {
+                console.error('Delete Record Error:', err);
+                Swal.fire({
+                    icon: 'error',
+                    title: 'เกิดข้อผิดพลาด',
+                    text: err.message,
+                    confirmButtonColor: '#ef4444'
+                });
+            } finally {
+                loadingOverlay.classList.remove('visible');
+                if (loadingText) loadingText.textContent = 'กำลังโหลดข้อมูล...';
+            }
+        }
+
 
         window.addEventListener("DOMContentLoaded", () => {
             initAdminLiff();
