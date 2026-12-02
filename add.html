@@ -787,15 +787,15 @@ tbody td { padding: 12px 16px; font-size: 13px; }
             <table>
                 <thead>
                     <tr>
-                        <th style="width: 120px;">รหัสพนักงาน</th>
-                        <th>ชื่อ - นามสกุล</th>
-                        <th style="width: 160px;">ตำแหน่ง</th>
-                        <th style="width: 125px;">วันเริ่มงาน</th>
-                        <th style="width: 105px; text-align: center;">สิทธิ์พักร้อน (AL)</th>
-                        <th style="width: 95px; text-align: center;">สิทธิ์ลาป่วย (SL)</th>
-                        <th style="width: 95px; text-align: center;">สิทธิ์ลากิจ (BL)</th>
-                        <th style="width: 145px; text-align: center;">อายุงาน</th>
-                        <th style="width: 190px; text-align: center;">จัดการ</th>
+                        <th>รหัสพนักงาน</th>
+                        <th style="min-width: 180px;">ชื่อ - นามสกุล</th>
+                        <th>ตำแหน่ง</th>
+                        <th>วันเริ่มงาน</th>
+                        <th style="text-align: center;">สิทธิ์พักร้อน (AL)</th>
+                        <th style="text-align: center;">สิทธิ์ลาป่วย (SL)</th>
+                        <th style="text-align: center;">สิทธิ์ลากิจ (BL)</th>
+                        <th style="text-align: center;">อายุงาน</th>
+                        <th style="text-align: center;">จัดการ</th>
                     </tr>
                 </thead>
                 <tbody id="empTableBody">
@@ -996,10 +996,10 @@ function loadEmployeeList(options = {}) {
         tbody.innerHTML = '<tr><td colspan="9" class="empty-state">⏳ กำลังโหลดข้อมูลรายชื่อพนักงาน...</td></tr>';
     }
 
-    fetch(API_URL)
+        fetch(API_URL)
         .then(r => r.json())
         .then(data => {
-            allEmployees = data || [];
+            allEmployees = (data || []).reverse(); // กลับลำดับเอาท้ายตารางใน Sheet มาไว้บนสุด
             document.getElementById("empCount").innerText = allEmployees.length;
             renderTable(allEmployees, highlightId, badgeText);
         })
