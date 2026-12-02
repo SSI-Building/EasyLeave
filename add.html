@@ -19,6 +19,7 @@
         --danger-hover: #dc2626;
         --danger-light: #fef2f2;
         --success: #16a34a;
+        --success-light: #dcfce7;
         --bg-page: #f1f5f9;
         --card-bg: #ffffff;
         --border-color: #e2e8f0;
@@ -102,7 +103,7 @@
         gap: 8px;
     }
 
-/* Main PC Grid Layout */
+    /* Main PC Grid Layout (ความสูง 2 ฝั่งเท่ากัน) */
     .main-container {
         max-width: 1400px;
         margin: 28px auto;
@@ -110,7 +111,7 @@
         display: grid;
         grid-template-columns: 440px 1fr;
         gap: 28px;
-        align-items: stretch; /* บังคับให้คอนเทนเนอร์ซ้ายและขวาสูงเท่ากัน */
+        align-items: stretch;
     }
 
     @media (max-width: 1080px) {
@@ -128,7 +129,7 @@
         overflow: hidden;
         display: flex;
         flex-direction: column;
-        height: 100%; /* ยืดเต็มความสูงของแถว */
+        height: 100%;
     }
 
     .panel-header {
@@ -138,7 +139,7 @@
         justify-content: space-between;
         align-items: center;
         background: #fafbfc;
-        min-height: 76px; /* ล็อกความสูงส่วนหัวให้เท่ากันทั้ง 2 ฝั่ง */
+        min-height: 76px;
     }
 
     .panel-header h2 {
@@ -274,8 +275,9 @@
 
     .table-wrapper {
         flex: 1;
-        max-height: 515px; /* พอดีกับความสูงของฟอร์มฝั่งซ้าย */
+        max-height: 515px;
         overflow-y: auto;
+        scroll-behavior: smooth;
     }
 
     table {
@@ -298,11 +300,34 @@
 
     tbody tr {
         border-bottom: 1px solid #f1f5f9;
-        transition: background 0.15s ease;
+        transition: background-color 0.6s ease;
     }
 
     tbody tr:hover {
         background: #f8fafc;
+    }
+
+    /* ไฮไลต์แถวที่เพิ่งเพิ่มหรืออัปเดต */
+    tbody tr.row-highlight {
+        background-color: #dcfce7 !important;
+        animation: pulseRow 1.8s ease-in-out 2;
+    }
+
+    @keyframes pulseRow {
+        0%, 100% { background-color: #dcfce7; }
+        50% { background-color: #bbf7d0; }
+    }
+
+    .new-badge {
+        display: inline-block;
+        margin-left: 8px;
+        padding: 2px 8px;
+        font-size: 11px;
+        font-weight: 600;
+        background: var(--success);
+        color: #ffffff;
+        border-radius: 50px;
+        vertical-align: middle;
     }
 
     tbody td {
@@ -352,6 +377,7 @@
         display: inline-flex;
         align-items: center;
         gap: 4px;
+        white-space: nowrap;
     }
     .btn-row-edit:hover {
         background: var(--warning);
@@ -373,9 +399,7 @@
         display: inline-flex;
         align-items: center;
         gap: 4px;
-    }
-    .btn-row-edit, .btn-row-del {
-        white-space: nowrap; /* ป้องกันข้อความในปุ่มตกบรรทัด */
+        white-space: nowrap;
     }
     .btn-row-del:hover {
         background: var(--danger);
@@ -594,12 +618,12 @@
 
                 <div>
                     <label>สิทธิ์ลาป่วย (SL) / วัน</label>
-                    <input type="number" id="slDay" min="0" value="0">
+                    <input type="number" id="slDay" min="0" value="30">
                 </div>
 
                 <div>
                     <label>สิทธิ์ลากิจ (BL) / วัน</label>
-                    <input type="number" id="blDay" min="0" value="0">
+                    <input type="number" id="blDay" min="0" value="6">
                 </div>
 
                 <div class="full-width">
@@ -620,7 +644,7 @@
                 <input type="text" id="searchInput" placeholder="ค้นหารหัส, ชื่อ, ตำแหน่ง..." onkeyup="filterTable()">
             </div>
         </div>
-        <div class="table-wrapper">
+        <div class="table-wrapper" id="tableWrapper">
             <table>
                 <thead>
                     <tr>
@@ -720,7 +744,8 @@ const API_URL = "https://script.google.com/macros/s/AKfycbxugz12niWboiiUoDsPNcY8
 let allEmployees = [];
 let targetDeleteId = null;
 
-window.addEventListener("DOMContentLoaded", loadEmployeeList);
+// โหลดข้อมูลครั้งแรกเมื่อเปิดหน้าเว็บ
+window.addEventListener("DOMContentLoaded", () => loadEmployeeList({ showLoading: true }));
 
 // เลือกตำแหน่งด่วนจากการคลิก Chip
 function setPos(inputId, val) {
@@ -741,14 +766,11 @@ function showToast(message, type = "success") {
 function toISODate(val) {
     if (!val) return "";
     const str = String(val).trim();
-    // 1. รูปแบบ YYYY-MM-DD
     if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
-    // 2. รูปแบบ D/M/YYYY หรือ DD/MM/YYYY
     if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(str)) {
         const [d, m, y] = str.split("/");
         return `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
     }
-    // 3. รูปแบบ Thu Jan 16 2025 00:00:00 GMT+0700...
     const dt = new Date(str);
     if (!isNaN(dt.getTime())) {
         const y = dt.getFullYear();
@@ -767,25 +789,32 @@ function formatDateDisplay(val) {
     return `${d}/${m}/${y}`;
 }
 
-// โหลดรายชื่อพนักงานทั้งหมดจาก Google Sheets
-function loadEmployeeList() {
+// โหลดรายชื่อพนักงานทั้งหมดจาก Google Sheets (รองรับโหมดไม่กระพริบ + เลื่อนไปหาแถวที่เพิ่ม/แก้ไข)
+function loadEmployeeList(options = {}) {
+    const { showLoading = false, highlightId = null, badgeText = "" } = options;
     const tbody = document.getElementById("empTableBody");
-    tbody.innerHTML = '<tr><td colspan="5" class="empty-state">⏳ กำลังโหลดข้อมูลรายชื่อพนักงาน...</td></tr>';
+
+    // แสดงข้อความกำลังโหลดเฉพาะตอนเปิดหน้าเว็บครั้งแรกเท่านั้น
+    if (showLoading && allEmployees.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="empty-state">⏳ กำลังโหลดข้อมูลรายชื่อพนักงาน...</td></tr>';
+    }
 
     fetch(API_URL)
         .then(r => r.json())
         .then(data => {
             allEmployees = data || [];
             document.getElementById("empCount").innerText = allEmployees.length;
-            renderTable(allEmployees);
+            renderTable(allEmployees, highlightId, badgeText);
         })
         .catch(() => {
-            tbody.innerHTML = '<tr><td colspan="5" class="empty-state" style="color:#ef4444;">❌ โหลดข้อมูลไม่สำเร็จ กรุณารีเฟรชหน้าเว็บ</td></tr>';
+            if (allEmployees.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" class="empty-state" style="color:#ef4444;">❌ โหลดข้อมูลไม่สำเร็จ กรุณารีเฟรชหน้าเว็บ</td></tr>';
+            }
         });
 }
 
 // แสดงข้อมูลลงในตาราง
-function renderTable(list) {
+function renderTable(list, highlightId = null, badgeText = "") {
     const tbody = document.getElementById("empTableBody");
     tbody.innerHTML = "";
 
@@ -794,14 +823,26 @@ function renderTable(list) {
         return;
     }
 
+    let highlightedRow = null;
+
     list.forEach(emp => {
         const tr = document.createElement("tr");
         const safeId = String(emp.empId).replace(/'/g, "\\'");
         const safeName = String(emp.fullname).replace(/'/g, "\\'");
+        const isHighlighted = highlightId && String(emp.empId).trim() === String(highlightId).trim();
+
+        if (isHighlighted) {
+            tr.className = "row-highlight";
+            highlightedRow = tr;
+        }
+
+        const badgeHtml = (isHighlighted && badgeText)
+            ? `<span class="new-badge">${badgeText}</span>`
+            : "";
 
         tr.innerHTML = `
             <td><span class="emp-id-tag">${emp.empId}</span></td>
-            <td style="font-weight: 500;">${emp.fullname}</td>
+            <td style="font-weight: 500;">${emp.fullname}${badgeHtml}</td>
             <td><span class="pos-tag">${emp.position || "-"}</span></td>
             <td style="color: #64748b; font-size: 13.5px;">${formatDateDisplay(emp.startDate)}</td>
             <td>
@@ -817,6 +858,16 @@ function renderTable(list) {
         `;
         tbody.appendChild(tr);
     });
+
+    // เลื่อนตารางไปยังแถวที่เพิ่งเพิ่มหรือแก้ไข และค่อยๆ ลบไฮไลต์ออกหลัง 4 วินาที
+    if (highlightedRow) {
+        highlightedRow.scrollIntoView({ behavior: "smooth", block: "center" });
+        setTimeout(() => {
+            highlightedRow.classList.remove("row-highlight");
+            const badge = highlightedRow.querySelector(".new-badge");
+            if (badge) badge.remove();
+        }, 4000);
+    }
 }
 
 // ค้นหาพนักงานในตาราง
@@ -865,8 +916,17 @@ function submitData() {
     .then(msg => {
         showToast(msg, "success");
         document.getElementById("dataForm").reset();
+        // คืนค่าเริ่มต้น SL = 30 และ BL = 6
+        document.getElementById("slDay").value = 30;
+        document.getElementById("blDay").value = 6;
         document.getElementById("searchInput").value = "";
-        loadEmployeeList();
+
+        // อัปเดตตารางแบบไม่ขึ้น Loading และเลื่อนไปไฮไลต์แถวที่เพิ่งเพิ่ม
+        loadEmployeeList({
+            showLoading: false,
+            highlightId: empId,
+            badgeText: "✨ เพิ่มใหม่"
+        });
     })
     .catch(err => {
         showToast("เกิดข้อผิดพลาด: " + err, "error");
@@ -934,7 +994,13 @@ function submitEditData() {
         showToast(msg, "success");
         closeEditModal();
         document.getElementById("searchInput").value = "";
-        loadEmployeeList();
+
+        // อัปเดตตารางแบบไม่ขึ้น Loading และเลื่อนไปไฮไลต์แถวที่แก้ไข
+        loadEmployeeList({
+            showLoading: false,
+            highlightId: empId,
+            badgeText: "✔ อัปเดตแล้ว"
+        });
     })
     .catch(err => {
         showToast("เกิดข้อผิดพลาด: " + err, "error");
@@ -977,7 +1043,7 @@ function confirmDelete() {
         showToast(res, "success");
         closePopup();
         document.getElementById("searchInput").value = "";
-        loadEmployeeList();
+        loadEmployeeList({ showLoading: false });
     })
     .catch(err => {
         showToast("เกิดข้อผิดพลาด: " + err, "error");
