@@ -286,21 +286,25 @@
         text-align: left;
     }
 
-    thead th {
+thead th {
         position: sticky;
         top: 0;
-        background: #f8fafc;
-        padding: 14px 18px;
-        font-size: 13px;
+        background: #f7f9fc;
+        padding: 14px 12px;
+        font-size: 12.5px;
         font-weight: 600;
         color: var(--text-muted);
         border-bottom: 1px solid var(--border-color);
+        white-space: nowrap; /* บังคับให้หัวตารางอยู่บรรทัดเดียว ไม่ตกบรรทัด */
         z-index: 10;
     }
 
-    tbody tr {
-        border-bottom: 1px solid #f1f5f9;
-        transition: background-color 0.6s ease;
+    tbody td {
+        padding: 12px;
+        font-size: 13.5px;
+        color: var(--text-main);
+        vertical-align: middle;
+        white-space: nowrap; /* ข้อมูลในแถวเรียงบรรทัดเดียวสวยงาม */
     }
 
     tbody tr:hover {
@@ -682,7 +686,7 @@ tbody td { padding: 12px 16px; font-size: 13px; }
   .form-grid { gap: 14px 10px; }
   input { font-size: 13px; }
   .table-wrapper { max-height: 60vh; overflow-x: auto; }
-  table { min-width: 760px; }
+  table { min-width: 1120px; }
 }
 </style>
 
@@ -786,13 +790,17 @@ tbody td { padding: 12px 16px; font-size: 13px; }
                         <th style="width: 120px;">รหัสพนักงาน</th>
                         <th>ชื่อ - นามสกุล</th>
                         <th style="width: 160px;">ตำแหน่ง</th>
-                        <th style="width: 130px;">วันเริ่มงาน</th>
+                        <th style="width: 125px;">วันเริ่มงาน</th>
+                        <th style="width: 105px; text-align: center;">สิทธิ์พักร้อน (AL)</th>
+                        <th style="width: 95px; text-align: center;">สิทธิ์ลาป่วย (SL)</th>
+                        <th style="width: 95px; text-align: center;">สิทธิ์ลากิจ (BL)</th>
+                        <th style="width: 145px; text-align: center;">อายุงาน</th>
                         <th style="width: 190px; text-align: center;">จัดการ</th>
                     </tr>
                 </thead>
                 <tbody id="empTableBody">
                     <tr>
-                        <td colspan="5" class="empty-state">⏳ กำลังโหลดข้อมูลรายชื่อพนักงาน...</td>
+                        <td colspan="9" class="empty-state">⏳ กำลังโหลดข้อมูลรายชื่อพนักงาน...</td>
                     </tr>
                 </tbody>
             </table>
@@ -924,6 +932,60 @@ function formatDateDisplay(val) {
     return `${d}/${m}/${y}`;
 }
 
+// คำนวณอายุงานจากวันเริ่มงานจนถึงวันที่ปัจจุบัน (ปี เดือน วัน)
+function calculateTenure(startDate) {
+    const iso = toISODate(startDate);
+    if (!iso) return "-";
+
+    const [year, month, day] = iso.split("-").map(Number);
+    const start = new Date(year, month - 1, day);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    if (Number.isNaN(start.getTime()) || start > today) return "-";
+
+    let years = today.getFullYear() - start.getFullYear();
+    let months = today.getMonth() - start.getMonth();
+    let days = today.getDate() - start.getDate();
+
+    if (days < 0) {
+        months--;
+        days += new Date(today.getFullYear(), today.getMonth(), 0).getDate();
+    }
+    if (months < 0) {
+        years--;
+        months += 12;
+    }
+
+    const parts = [];
+    if (years > 0) parts.push(`${years} ปี`);
+    if (months > 0) parts.push(`${months} เดือน`);
+    if (days > 0 || parts.length === 0) parts.push(`${days} วัน`);
+    return parts.join(" ");
+}
+
+// แปลงสิทธิ์ลาจากหน่วยนาทีในชีตเป็นจำนวนวัน (480 นาที = 1 วัน)
+function formatLeaveDays(minutes) {
+    const days = Number(minutes) / 480;
+    if (!Number.isFinite(days)) return "0";
+    return Number.isInteger(days) ? String(days) : days.toFixed(1);
+}
+// คำนวณสิทธิ์พักร้อน (AL): ดึงจากชีต หรือคำนวณจากวันเริ่มงาน (ครบ 365 วัน = 6 วัน)
+function getAnnualLeaveDays(emp) {
+    if (emp.AL !== undefined && emp.AL !== null && Number(emp.AL) > 0) {
+        return formatLeaveDays(emp.AL);
+    }
+    const iso = toISODate(emp.startDate);
+    if (!iso) return "0";
+    const [year, month, day] = iso.split("-").map(Number);
+    const start = new Date(year, month - 1, day);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const diffDays = Math.floor((today - start) / (1000 * 60 * 60 * 24));
+    return diffDays >= 365 ? "6" : "0";
+}
+
 // โหลดรายชื่อพนักงานทั้งหมดจาก Google Sheets (รองรับโหมดไม่กระพริบ + เลื่อนไปหาแถวที่เพิ่ม/แก้ไข)
 function loadEmployeeList(options = {}) {
     const { showLoading = false, highlightId = null, badgeText = "" } = options;
@@ -931,7 +993,7 @@ function loadEmployeeList(options = {}) {
 
     // แสดงข้อความกำลังโหลดเฉพาะตอนเปิดหน้าเว็บครั้งแรกเท่านั้น
     if (showLoading && allEmployees.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" class="empty-state">⏳ กำลังโหลดข้อมูลรายชื่อพนักงาน...</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" class="empty-state">⏳ กำลังโหลดข้อมูลรายชื่อพนักงาน...</td></tr>';
     }
 
     fetch(API_URL)
@@ -943,7 +1005,7 @@ function loadEmployeeList(options = {}) {
         })
         .catch(() => {
             if (allEmployees.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="5" class="empty-state" style="color:#ef4444;">❌ โหลดข้อมูลไม่สำเร็จ กรุณารีเฟรชหน้าเว็บ</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="9" class="empty-state" style="color:#ef4444;">❌ โหลดข้อมูลไม่สำเร็จ กรุณารีเฟรชหน้าเว็บ</td></tr>';
             }
         });
 }
@@ -954,7 +1016,7 @@ function renderTable(list, highlightId = null, badgeText = "") {
     tbody.innerHTML = "";
 
     if (list.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" class="empty-state">ไม่พบรายชื่อพนักงาน</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" class="empty-state">ไม่พบรายชื่อพนักงาน</td></tr>';
         return;
     }
 
@@ -979,7 +1041,11 @@ function renderTable(list, highlightId = null, badgeText = "") {
             <td><span class="emp-id-tag">${emp.empId}</span></td>
             <td style="font-weight: 500;">${emp.fullname}${badgeHtml}</td>
             <td><span class="pos-tag">${emp.position || "-"}</span></td>
-            <td style="color: #64748b; font-size: 13.5px;">${formatDateDisplay(emp.startDate)}</td>
+            <td style="color: #64748b; font-size: 13px;">${formatDateDisplay(emp.startDate)}</td>
+            <td style="text-align:center;">${getAnnualLeaveDays(emp)}</td>
+            <td style="text-align:center;">${formatLeaveDays(emp.SL)}</td>
+            <td style="text-align:center;">${formatLeaveDays(emp.BL)}</td>
+            <td style="text-align:center; color:#475569; font-size:12.5px;">${calculateTenure(emp.startDate)}</td>
             <td>
                 <div class="action-group">
                     <button type="button" class="btn-row-edit" onclick="openEditModal('${safeId}')">
