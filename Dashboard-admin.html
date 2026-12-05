@@ -1025,6 +1025,25 @@
     margin-top: 10px;
     min-height: 20px;
 }
+/* ==================== 9.1 Forced LINE Login Gate ==================== */
+#line-login-gate-overlay {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(15, 23, 42, 0.94);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 19999;
+    padding: 20px;
+    box-sizing: border-box;
+}
+#line-login-gate-overlay.hidden {
+    display: none !important;
+}
 
 /* ==================== 10. Floating Pie Chart Overlay ==================== */
 #ai-chart-overlay {
@@ -2107,6 +2126,25 @@ body[data-ui-layout="cards"] #cardModeDeleteToggle {
             <div id="webPassErrorMsg" class="password-gate-error"></div>
         </div>
     </div>
+
+    <!-- หน้าต่างบังคับล็อกอิน LINE (ด่านที่ 2 หลังผ่านรหัสผ่าน) -->
+    <div id="line-login-gate-overlay" class="hidden">
+        <div class="password-gate-card">
+            <div class="password-gate-icon" style="background: #06C755;">
+                <i class="fab fa-line" style="font-size: 32px;"></i>
+            </div>
+            <h2>ยืนยันตัวตนด้วยบัญชี LINE</h2>
+            <p>กรุณาเข้าสู่ระบบ LINE เพื่อตรวจสอบสิทธิ์ผู้ใช้งาน<br>และลำดับขั้นการอนุมัติ (N1 / N2 / N3 / VIP)</p>
+            
+            <button type="button" class="password-gate-btn" style="background: #06C755; font-size: 1.05rem; margin-bottom: 10px;" onclick="loginWithLine()">
+                <i class="fab fa-line"></i> เข้าสู่ระบบด้วย LINE
+            </button>
+
+            <button type="button" class="password-gate-btn" style="background: #f1f5f9; color: #475569; font-size: 0.9rem; border: 1px solid #cbd5e1;" onclick="window.location.href='ลงทะเบียนแอดมิน.html'">
+                <i class="fas fa-user-plus"></i> ลงทะเบียนแอดมินใหม่
+            </button>
+        </div>
+    </div>
     
     <canvas id="particle-bg"></canvas>
     <div class="container">
@@ -2519,16 +2557,21 @@ body[data-ui-layout="cards"] #cardModeDeleteToggle {
         document.getElementById("AddButton").addEventListener("click", () => { window.location.href = "add.html"; });
 
 
-        // ==================== 9. ระบบตรวจสอบรหัสผ่านเข้าใช้งานครั้งแรก ====================
+        // ==================== 9. ระบบตรวจสอบรหัสผ่าน + ส่งต่อด่านล็อกอิน LINE ====================
         function checkFirstTimeWebAccess() {
             const isUnlocked = localStorage.getItem("adminPageUnlocked");
             const gateOverlay = document.getElementById("password-gate-overlay");
+            
             if (isUnlocked !== "true" && gateOverlay) {
+                // ด่านที่ 1: ยังไม่เคยใส่รหัสผ่าน -> เปิดหน้าต่างรหัสผ่าน
                 gateOverlay.classList.remove("hidden");
                 setTimeout(() => {
                     const inputEl = document.getElementById("webAccessPasswordInput");
                     if (inputEl) inputEl.focus();
                 }, 100);
+            } else {
+                // ผ่านด่านที่ 1 แล้ว -> เรียกตรวจสอบด่านที่ 2 (ล็อกอิน LINE) ทันที
+                enforceLineLoginGate();
             }
         }
 
@@ -2552,9 +2595,11 @@ body[data-ui-layout="cards"] #cardModeDeleteToggle {
                 const result = await res.json();
 
                 if (result.status === "success") {
-                    // บันทึกสถานะว่าเครื่องนี้เคยใส่รหัสผ่านถูกต้องแล้ว
                     localStorage.setItem("adminPageUnlocked", "true");
                     document.getElementById("password-gate-overlay").classList.add("hidden");
+                    
+                    // ✅ รหัสผ่านถูกต้อง -> เปิดด่านบังคับล็อกอิน LINE ต่อทันที
+                    enforceLineLoginGate();
                 } else {
                     errEl.textContent = "❌ " + (result.message || "รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่");
                     inputEl.value = "";
@@ -2819,7 +2864,13 @@ body[data-ui-layout="cards"] #cardModeDeleteToggle {
             }
 
             setInitialDates();
-            fetchData(startDateInput.value, endDateInput.value); 
+
+            // ✅ สร้างฟังก์ชันรอไว้ ให้ด่านล็อกอิน LINE เป็นคนสั่งเปิดใช้งานเมื่อล็อกอินผ่านแล้ว
+            window.startAppDataAfterAuth = function() {
+                fetchData(startDateInput.value, endDateInput.value);
+                startLiveSyncWatcher();
+            };
+
             loadDataButton.addEventListener('click', () => fetchData(startDateInput.value, endDateInput.value));
             resetButton.addEventListener('click', () => {
                 setInitialDates();
@@ -2829,11 +2880,11 @@ body[data-ui-layout="cards"] #cardModeDeleteToggle {
                 sortOrder = 'desc'; sortButton.innerHTML = `<i class="fas fa-sort-amount-down"></i> เรียงลำดับ <span class="sort-dir-tag">ล่าสุดก่อน</span>`;
                 fetchData(startDateInput.value, endDateInput.value);
             });
-            
+
             searchNameInput.addEventListener('input', () => filterAndSortData(false));
             filterTypeSelect.addEventListener('change', () => filterAndSortData(false));
             filterStatusSelect.addEventListener('change', () => filterAndSortData(false));
-            
+
             sortButton.addEventListener('click', () => {
                 sortOrder = sortOrder === 'desc' ? 'asc' : 'desc';
                 sortButton.innerHTML = sortOrder === 'desc'
@@ -2841,9 +2892,6 @@ body[data-ui-layout="cards"] #cardModeDeleteToggle {
                 : `<i class="fas fa-sort-amount-up"></i> เรียงลำดับ <span class="sort-dir-tag">เก่าสุดก่อน</span>`;
                 filterAndSortData(false);
             });
-
-            // เริ่มระบบตรวจสอบการอัปเดตแบบเรียลไทม์
-            startLiveSyncWatcher();
         });
 
         // ==================== 4. Export History Function ====================
@@ -4481,9 +4529,34 @@ ${memoryText}
             return "";
         }
 
+        let isLiffReady = false;
+        let hasAppDataStarted = false;
+
+        // ฟังก์ชันตัวกลางคอยเช็ก 2 เงื่อนไข: (1) ผ่านรหัสผ่านหรือยัง และ (2) ล็อกอิน LINE หรือยัง
+        function enforceLineLoginGate() {
+            // ถ้ายังไม่ผ่านรหัสผ่านด่านแรก -> หยุดรอ (ยังไม่เปิดหน้าต่าง LINE)
+            if (localStorage.getItem("adminPageUnlocked") !== "true") return;
+
+            const lineGate = document.getElementById("line-login-gate-overlay");
+            if (!lineGate) return;
+
+            if (isLiffReady && typeof liff !== "undefined") {
+                if (!liff.isLoggedIn()) {
+                    // ❌ ผ่านรหัสผ่านแล้ว แต่ยังไม่ล็อกอิน LINE -> เปิดหน้าต่างบังคับล็อกอิน LINE
+                    lineGate.classList.remove("hidden");
+                } else {
+                    // ✅ ผ่านทั้ง 2 ด่านแล้ว -> ปิดหน้าต่างบังคับล็อกอิน และสั่งโหลดข้อมูลตาราง
+                    lineGate.classList.add("hidden");
+                    if (!hasAppDataStarted && typeof window.startAppDataAfterAuth === "function") {
+                        hasAppDataStarted = true;
+                        window.startAppDataAfterAuth();
+                    }
+                }
+            }
+        }
+
         async function initAdminLiff() {
             try {
-                // ดึงข้อมูลแอดมินที่จดจำไว้ในความจำเครื่องขึ้นมาแสดงทันที
                 const savedAdminData = localStorage.getItem("persistentAdminUser");
                 if (savedAdminData) {
                     try {
@@ -4491,21 +4564,28 @@ ${memoryText}
                         if (parsed && parsed.isLoggedIn) {
                             currentAdminUser = parsed;
                             updateAdminAuthBarUI(parsed);
-                            if (typeof window.displayTableData === "function") window.displayTableData();
                         }
                     } catch (_) {}
                 }
 
                 await liff.init({ liffId: LIFF_ID_ADMIN });
+                isLiffReady = true;
+
                 if (liff.isLoggedIn()) {
                     const profile = await liff.getProfile();
                     await matchAdminPermission(profile);
-                } else if (savedAdminData) {
+                    
+                    // เช็กสิทธิ์เสร็จแล้ว -> สั่งปลดล็อกหน้าต่างและโหลดตาราง
+                    enforceLineLoginGate();
+                } else {
+                    // ยังไม่ได้ล็อกอิน LINE -> ล้างค่าแอดมินเก่าทิ้ง และเปิดหน้าต่างบังคับล็อกอิน
                     localStorage.removeItem("persistentAdminUser");
-                    window.location.reload();
+                    currentAdminUser = { isLoggedIn: false, empId: "", name: "ผู้เยี่ยมชม", lineUid: "", role: "GUEST", pictureUrl: "" };
+                    enforceLineLoginGate();
                 }
             } catch (error) {
                 console.warn("LIFF Init Notice:", error);
+                alert("ไม่สามารถเชื่อมต่อระบบ LINE Login ได้ กรุณารีเฟรชหน้าเว็บใหม่อีกครั้ง");
             }
         }
 
@@ -4601,16 +4681,29 @@ ${memoryText}
                 
                 // สั่งประมวลผลเช็กงานทันทีหลังจากตรวจสอบสิทธิ์ล็อกอินสำเร็จ
                 setTimeout(() => checkAndNotifyAdminQueue(), 1200);
-            } else {
-                const guestObj = {
-                    isLoggedIn: false,
-                    empId: "",
-                    name: profile.displayName,
-                    lineUid: lineUid,
-                    role: "GUEST",
-                    pictureUrl: profile.pictureUrl || ""
-                };
-                updateAdminAuthBarUI(guestObj);
+                } else {
+                // ป้องกันไม่ให้ enforceLineLoginGate() สั่งโหลดข้อมูลตาราง
+                hasAppDataStarted = true; 
+
+                Swal.fire({
+                    icon: 'error',
+                    title: 'ไม่มีสิทธิ์เข้าถึงระบบ',
+                    html: `บัญชี LINE <b>${profile.displayName}</b> ยังไม่ได้รับสิทธิ์แอดมิน<br>กรุณาลงทะเบียนแอดมิน หรือติดต่อผู้ดูแลระบบ`,
+                    confirmButtonText: '<i class="fas fa-user-plus"></i> ไปหน้าลงทะเบียนแอดมิน',
+                    showCancelButton: true,
+                    cancelButtonText: 'ออกจากระบบ LINE',
+                    confirmButtonColor: '#3498db',
+                    cancelButtonColor: '#e74c3c',
+                    allowOutsideClick: false,
+                    allowEscapeKey: false
+                }).then((res) => {
+                    if (res.isConfirmed) {
+                        window.location.href = 'ลงทะเบียนแอดมิน.html';
+                    } else {
+                        logoutFromLine();
+                    }
+                });
+                return;
             }
 
             if (typeof window.displayTableData === "function") {
