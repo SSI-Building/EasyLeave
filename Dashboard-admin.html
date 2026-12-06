@@ -4244,21 +4244,20 @@ ${memoryText}
             let data, success = false, lastErrorMsg = "";
             try {
                 // ยืนยันตัวตนกับ LINE ก่อนส่งคำถามไปยัง AI Backend
-                if (typeof liff === "undefined" || !liff.isLoggedIn()) {
+                if (typeof liff === "undefined" || !isLiffReady) {
+                    throw new Error("ระบบ LINE ยังเริ่มต้นไม่เสร็จ กรุณารีเฟรชหน้าเว็บ");
+                }
+
+                if (!liff.isLoggedIn()) {
                     throw new Error("กรุณาเข้าสู่ระบบ LINE ใหม่อีกครั้ง");
                 }
 
-				// ตรวจสอบสถานะ LIFF และขอ ID Token ปัจจุบัน
-				if (!liff.isLoggedIn()) {
-				    liff.login();
-				    throw new Error("กรุณาเข้าสู่ระบบ LINE อีกครั้ง");
-				}
-				
-				const idToken = liff.getIDToken();
-				
-				if (!idToken) {
-				    throw new Error("ไม่สามารถรับ LINE ID Token ได้ กรุณาเข้าสู่ระบบใหม่");
-				}
+                // อ่าน ID Token หลัง LIFF Initialization สำเร็จ
+                const idToken = liff.getIDToken();
+
+                if (!idToken) {
+                    throw new Error("ไม่สามารถรับ LINE ID Token ได้ กรุณาเข้าสู่ระบบใหม่");
+                }
 
                 const response = await fetch(aiWebAppUrl, {
                     method: "POST",
@@ -4288,6 +4287,21 @@ ${memoryText}
 
             chatMessages.removeChild(typingMsg);
             if (!success) {
+                // หาก ID Token หมดอายุ ให้เข้าสู่ระบบ LINE ใหม่และเก็บคำถามไว้ให้ส่งซ้ำ
+                if (/IdToken expired|Token.*หมดอายุ|LINE Token ไม่ถูกต้องหรือหมดอายุ/i.test(lastErrorMsg)) {
+                    try {
+                        sessionStorage.setItem("easyLeaveAIPendingQuestion", text);
+                        appendMessage("🔄 LINE Session หมดอายุ กำลังเข้าสู่ระบบใหม่ครับ เมื่อกลับมาหน้านี้ กรุณากดส่งข้อความเดิมอีกครั้ง", 'ai-message');
+                        if (typeof liff !== "undefined" && liff.isLoggedIn()) {
+                            liff.logout();
+                        }
+                        liff.login({ redirectUri: window.location.href });
+                        return;
+                    } catch (reauthError) {
+                        console.error("LINE re-authentication error:", reauthError);
+                    }
+                }
+
                 chatHistory.pop();
                 return appendMessage(`⚠️ AI ขัดข้องชั่วคราว: ${lastErrorMsg}`, 'ai-message');
             }
@@ -4630,6 +4644,15 @@ ${memoryText}
 
                 await liff.init({ liffId: LIFF_ID_ADMIN });
                 isLiffReady = true;
+
+                // คืนคำถามที่ผู้ใช้พิมพ์ไว้ หลังจากต้องเข้าสู่ระบบ LINE ใหม่
+                const pendingAIQuestion = sessionStorage.getItem("easyLeaveAIPendingQuestion");
+                if (pendingAIQuestion) {
+                    const pendingInput = document.getElementById("chat-input");
+                    if (pendingInput) pendingInput.value = pendingAIQuestion;
+                    sessionStorage.removeItem("easyLeaveAIPendingQuestion");
+                    appendMessage("✅ กลับเข้าสู่ระบบแล้วครับ ข้อความเดิมถูกใส่กลับในช่องแชตแล้ว กรุณากดส่งอีกครั้ง", "ai-message");
+                }
 
                 // LIFF จะคืน session ที่ยังใช้งานได้ให้อัตโนมัติ ไม่ต้องกดปุ่ม Login ซ้ำ
                 if (liff.isLoggedIn()) {
