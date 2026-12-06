@@ -4531,32 +4531,48 @@ ${memoryText}
 
         let isLiffReady = false;
         let hasAppDataStarted = false;
+        let isAuthInitializing = false;
 
-        // ฟังก์ชันตัวกลางคอยเช็ก 2 เงื่อนไข: (1) ผ่านรหัสผ่านหรือยัง และ (2) ล็อกอิน LINE หรือยัง
+        // ใช้หน้าจอโหลดเดิมระหว่างตรวจสอบ LINE และสิทธิ์แอดมิน
+        function setAuthLoading(show, message = "กำลังตรวจสอบบัญชี LINE และสิทธิ์การใช้งาน") {
+            const overlay = document.getElementById("loading-overlay");
+            const label = document.querySelector("#loading-overlay .loading-label");
+            if (label) label.textContent = message;
+            if (overlay) overlay.classList.toggle("visible", !!show);
+        }
+
+        // ตรวจสอบสถานะทั้งสองด่าน และเริ่มโหลดข้อมูลเพียงครั้งเดียว
         function enforceLineLoginGate() {
-            // ถ้ายังไม่ผ่านรหัสผ่านด่านแรก -> หยุดรอ (ยังไม่เปิดหน้าต่าง LINE)
-            if (localStorage.getItem("adminPageUnlocked") !== "true") return;
+            if (localStorage.getItem("adminPageUnlocked") !== "true") {
+                setAuthLoading(false);
+                return;
+            }
 
             const lineGate = document.getElementById("line-login-gate-overlay");
-            if (!lineGate) return;
+            if (!lineGate || !isLiffReady || typeof liff === "undefined") return;
 
-            if (isLiffReady && typeof liff !== "undefined") {
-                if (!liff.isLoggedIn()) {
-                    // ❌ ผ่านรหัสผ่านแล้ว แต่ยังไม่ล็อกอิน LINE -> เปิดหน้าต่างบังคับล็อกอิน LINE
-                    lineGate.classList.remove("hidden");
-                } else {
-                    // ✅ ผ่านทั้ง 2 ด่านแล้ว -> ปิดหน้าต่างบังคับล็อกอิน และสั่งโหลดข้อมูลตาราง
-                    lineGate.classList.add("hidden");
-                    if (!hasAppDataStarted && typeof window.startAppDataAfterAuth === "function") {
-                        hasAppDataStarted = true;
-                        window.startAppDataAfterAuth();
-                    }
-                }
+            if (!liff.isLoggedIn()) {
+                lineGate.classList.remove("hidden");
+                setAuthLoading(false);
+                return;
+            }
+
+            lineGate.classList.add("hidden");
+            if (!hasAppDataStarted && typeof window.startAppDataAfterAuth === "function") {
+                hasAppDataStarted = true;
+                setAuthLoading(true, "เข้าสู่ระบบสำเร็จ กำลังโหลดข้อมูลการลา");
+                window.startAppDataAfterAuth();
             }
         }
 
         async function initAdminLiff() {
+            if (isAuthInitializing) return;
+            isAuthInitializing = true;
+            const webAccessGranted = localStorage.getItem("adminPageUnlocked") === "true";
+            if (webAccessGranted) setAuthLoading(true, "กำลังเชื่อมต่อ LINE และตรวจสอบสิทธิ์");
+
             try {
+                // แสดงข้อมูลเดิมได้ทันทีระหว่างรอ LIFF แต่ข้อมูลนี้ไม่ถือเป็นการยืนยันตัวตน
                 const savedAdminData = localStorage.getItem("persistentAdminUser");
                 if (savedAdminData) {
                     try {
@@ -4571,21 +4587,31 @@ ${memoryText}
                 await liff.init({ liffId: LIFF_ID_ADMIN });
                 isLiffReady = true;
 
+                // LIFF จะคืน session ที่ยังใช้งานได้ให้อัตโนมัติ ไม่ต้องกดปุ่ม Login ซ้ำ
                 if (liff.isLoggedIn()) {
+                    setAuthLoading(webAccessGranted, "กำลังดึงโปรไฟล์ LINE และตรวจสอบสิทธิ์แอดมิน");
                     const profile = await liff.getProfile();
                     await matchAdminPermission(profile);
-                    
-                    // เช็กสิทธิ์เสร็จแล้ว -> สั่งปลดล็อกหน้าต่างและโหลดตาราง
                     enforceLineLoginGate();
                 } else {
-                    // ยังไม่ได้ล็อกอิน LINE -> ล้างค่าแอดมินเก่าทิ้ง และเปิดหน้าต่างบังคับล็อกอิน
                     localStorage.removeItem("persistentAdminUser");
                     currentAdminUser = { isLoggedIn: false, empId: "", name: "ผู้เยี่ยมชม", lineUid: "", role: "GUEST", pictureUrl: "" };
                     enforceLineLoginGate();
                 }
             } catch (error) {
-                console.warn("LIFF Init Notice:", error);
-                alert("ไม่สามารถเชื่อมต่อระบบ LINE Login ได้ กรุณารีเฟรชหน้าเว็บใหม่อีกครั้ง");
+                console.error("LIFF Init Error:", error);
+                setAuthLoading(false);
+                const lineGate = document.getElementById("line-login-gate-overlay");
+                if (lineGate && webAccessGranted) lineGate.classList.remove("hidden");
+                Swal.fire({
+                    icon: "error",
+                    title: "เชื่อมต่อ LINE ไม่สำเร็จ",
+                    text: "กรุณาตรวจสอบอินเทอร์เน็ต แล้วกดเข้าสู่ระบบ LINE อีกครั้ง",
+                    confirmButtonText: "ตกลง",
+                    confirmButtonColor: "#06C755"
+                });
+            } finally {
+                isAuthInitializing = false;
             }
         }
 
@@ -4595,6 +4621,7 @@ ${memoryText}
                 return;
             }
             if (!liff.isLoggedIn()) {
+                setAuthLoading(true, "กำลังเปิดหน้าต่างเข้าสู่ระบบ LINE");
                 liff.login({ redirectUri: window.location.href });
             }
         }
