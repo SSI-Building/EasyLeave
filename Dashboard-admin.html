@@ -3477,6 +3477,22 @@ body[data-ui-layout="cards"] #cardModeDeleteToggle {
 
         const aiMemory = { employee: null, leaveType: null, status: null, queueStep: null };
         const chatHistory = [];
+
+        // Session ID ใช้แยก Memory ของแต่ละรอบการใช้งาน ไม่ใช่ข้อมูลยืนยันตัวตน
+        const aiSessionID = (() => {
+            let id = sessionStorage.getItem('easyLeaveAISessionID');
+
+            if (!id) {
+                id = (crypto.randomUUID)
+                    ? crypto.randomUUID()
+                    : 'SESSION_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+
+                sessionStorage.setItem('easyLeaveAISessionID', id);
+            }
+
+            return id;
+        })();
+
         let pendingQueueAlertItems = [];
 
         let floatingPieChartInstance = null;
@@ -4227,17 +4243,38 @@ ${memoryText}
 
             let data, success = false, lastErrorMsg = "";
             try {
+                // ยืนยันตัวตนกับ LINE ก่อนส่งคำถามไปยัง AI Backend
+                if (typeof liff === "undefined" || !liff.isLoggedIn()) {
+                    throw new Error("กรุณาเข้าสู่ระบบ LINE ใหม่อีกครั้ง");
+                }
+
+                const idToken = liff.getIDToken();
+                if (!idToken) {
+                    throw new Error("ไม่สามารถรับ LINE ID Token ได้ กรุณาเข้าสู่ระบบ LINE ใหม่");
+                }
+
                 const response = await fetch(aiWebAppUrl, {
                     method: "POST",
-                    headers: { "Content-Type": "text/plain;charset=utf-8" },
-                    body: JSON.stringify({ action: "chatAI", systemPrompt: finalSystemPrompt, chatHistory: chatHistory })
+                    headers: {
+                        "Content-Type": "text/plain;charset=utf-8"
+                    },
+                    body: JSON.stringify({
+                        action: "chatAI",
+                        idToken: idToken,
+                        sessionID: aiSessionID,
+                        systemPrompt: finalSystemPrompt,
+                        chatHistory: chatHistory
+                    })
                 });
+
                 data = await response.json();
+
                 if (data.status === "error" || data.error) {
                     lastErrorMsg = data.message || data.error?.message || "เกิดข้อผิดพลาดจากฝั่ง Server";
                 } else {
                     success = true;
                 }
+
             } catch (error) {
                 lastErrorMsg = error.message;
             }
