@@ -4248,10 +4248,17 @@ ${memoryText}
                     throw new Error("กรุณาเข้าสู่ระบบ LINE ใหม่อีกครั้ง");
                 }
 
-                const idToken = liff.getIDToken();
-                if (!idToken) {
-                    throw new Error("ไม่สามารถรับ LINE ID Token ได้ กรุณาเข้าสู่ระบบ LINE ใหม่");
-                }
+				// ตรวจสอบสถานะ LIFF และขอ ID Token ปัจจุบัน
+				if (!liff.isLoggedIn()) {
+				    liff.login();
+				    throw new Error("กรุณาเข้าสู่ระบบ LINE อีกครั้ง");
+				}
+				
+				const idToken = liff.getIDToken();
+				
+				if (!idToken) {
+				    throw new Error("ไม่สามารถรับ LINE ID Token ได้ กรุณาเข้าสู่ระบบใหม่");
+				}
 
                 const response = await fetch(aiWebAppUrl, {
                     method: "POST",
