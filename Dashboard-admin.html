@@ -3493,6 +3493,64 @@ body[data-ui-layout="cards"] #cardModeDeleteToggle {
             return id;
         })();
 
+        // AI Login Session: สร้างหลัง LIFF/Admin ผ่านการตรวจสอบแล้ว และใช้ซ้ำตลอดอายุ Session
+        const AI_LOGIN_SESSION_KEY = 'easyLeaveAILoginSession';
+        const AI_LOGIN_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+        let aiSessionCreationPromise = null;
+
+        function readStoredAILoginSession() {
+            try {
+                const saved = JSON.parse(sessionStorage.getItem(AI_LOGIN_SESSION_KEY) || 'null');
+                if (!saved || !saved.token || !saved.expiresAt || Date.now() >= Number(saved.expiresAt)) return null;
+                return saved;
+            } catch (_) {
+                return null;
+            }
+        }
+
+        async function ensureAILoginSession(forceRenew = false) {
+            if (typeof liff === 'undefined' || !isLiffReady || !liff.isLoggedIn()) {
+                throw new Error('กรุณาเข้าสู่ระบบ LINE ก่อนใช้งาน AI');
+            }
+            if (!currentAdminUser || !currentAdminUser.isLoggedIn || !currentAdminUser.role || currentAdminUser.role === 'GUEST') {
+                throw new Error('ไม่พบสิทธิ์แอดมินสำหรับเปิดใช้งาน AI');
+            }
+
+            if (!forceRenew) {
+                const saved = readStoredAILoginSession();
+                if (saved) return saved.token;
+            }
+            if (aiSessionCreationPromise) return aiSessionCreationPromise;
+
+            aiSessionCreationPromise = (async () => {
+                const idToken = liff.getIDToken();
+                if (!idToken) throw new Error('ไม่สามารถรับ LINE ID Token ได้ กรุณาเปิดหน้าเว็บผ่าน LINE อีกครั้ง');
+
+                const response = await fetch(aiWebAppUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify({ action: 'createSession', idToken: idToken })
+                });
+                const result = await response.json();
+                const token = result.sessionToken || result.token || result.data?.sessionToken || '';
+                if (!response.ok || result.status === 'error' || result.error || !token) {
+                    throw new Error(result.message || result.error?.message || 'AI Backend ไม่สามารถสร้าง Login Session ได้');
+                }
+
+                const expiresValue = result.expiresAt || result.expireAt || result.data?.expiresAt;
+                let expiresAt = expiresValue ? new Date(expiresValue).getTime() : NaN;
+                if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) expiresAt = Date.now() + AI_LOGIN_SESSION_TTL_MS;
+                sessionStorage.setItem(AI_LOGIN_SESSION_KEY, JSON.stringify({ token: token, expiresAt: expiresAt }));
+                return token;
+            })();
+
+            try {
+                return await aiSessionCreationPromise;
+            } finally {
+                aiSessionCreationPromise = null;
+            }
+        }
+
         let pendingQueueAlertItems = [];
 
         let floatingPieChartInstance = null;
@@ -4243,37 +4301,41 @@ ${memoryText}
 
             let data, success = false, lastErrorMsg = "";
             try {
-                // ยืนยันตัวตนกับ LINE ก่อนส่งคำถามไปยัง AI Backend
-                if (typeof liff === "undefined" || !isLiffReady) {
-                    throw new Error("ระบบ LINE ยังเริ่มต้นไม่เสร็จ กรุณารีเฟรชหน้าเว็บ");
-                }
-
-                if (!liff.isLoggedIn()) {
-                    throw new Error("กรุณาเข้าสู่ระบบ LINE ใหม่อีกครั้ง");
-                }
-
-                // อ่าน ID Token หลัง LIFF Initialization สำเร็จ
-                const idToken = liff.getIDToken();
-
-                if (!idToken) {
-                    throw new Error("ไม่สามารถรับ LINE ID Token ได้ กรุณาเข้าสู่ระบบใหม่");
-                }
-
-                const response = await fetch(aiWebAppUrl, {
+                // ใช้ AI Login Session ที่สร้างไว้หลังตรวจสอบ LINE/Admin แล้ว
+                // ID Token จะถูกส่งเฉพาะตอนสร้าง/ต่ออายุ Session ไม่ส่งซ้ำทุกข้อความ
+                let sessionToken = await ensureAILoginSession(false);
+                let response = await fetch(aiWebAppUrl, {
                     method: "POST",
-                    headers: {
-                        "Content-Type": "text/plain;charset=utf-8"
-                    },
+                    headers: { "Content-Type": "text/plain;charset=utf-8" },
                     body: JSON.stringify({
                         action: "chatAI",
-                        idToken: idToken,
+                        sessionToken: sessionToken,
                         sessionID: aiSessionID,
                         systemPrompt: finalSystemPrompt,
                         chatHistory: chatHistory
                     })
                 });
-
                 data = await response.json();
+
+                // หาก Session ฝั่ง Backend หมดอายุ/ถูกยกเลิก ให้ต่ออายุเงียบ ๆ แล้วลองคำถามเดิมอีกครั้ง
+                let firstError = data.message || data.error?.message || '';
+                if (data.status === "error" || data.error) {
+                    if (/((session|token).*(expired|invalid|หมดอายุ|ไม่ถูกต้อง))|((expired|invalid|หมดอายุ|ไม่ถูกต้อง).*(session|token))/i.test(firstError)) {
+                        sessionToken = await ensureAILoginSession(true);
+                        response = await fetch(aiWebAppUrl, {
+                            method: "POST",
+                            headers: { "Content-Type": "text/plain;charset=utf-8" },
+                            body: JSON.stringify({
+                                action: "chatAI",
+                                sessionToken: sessionToken,
+                                sessionID: aiSessionID,
+                                systemPrompt: finalSystemPrompt,
+                                chatHistory: chatHistory
+                            })
+                        });
+                        data = await response.json();
+                    }
+                }
 
                 if (data.status === "error" || data.error) {
                     lastErrorMsg = data.message || data.error?.message || "เกิดข้อผิดพลาดจากฝั่ง Server";
@@ -4287,15 +4349,12 @@ ${memoryText}
 
             chatMessages.removeChild(typingMsg);
             if (!success) {
-                // หาก ID Token หมดอายุ ให้เข้าสู่ระบบ LINE ใหม่และเก็บคำถามไว้ให้ส่งซ้ำ
+                // ไม่ logout LINE จากความผิดพลาดของ AI Session; ให้ผู้ใช้ลองใหม่หลังตรวจสอบการเชื่อมต่อ
                 if (/IdToken expired|Token.*หมดอายุ|LINE Token ไม่ถูกต้องหรือหมดอายุ/i.test(lastErrorMsg)) {
+                    sessionStorage.removeItem(AI_LOGIN_SESSION_KEY);
                     try {
                         sessionStorage.setItem("easyLeaveAIPendingQuestion", text);
-                        appendMessage("🔄 LINE Session หมดอายุ กำลังเข้าสู่ระบบใหม่ครับ เมื่อกลับมาหน้านี้ กรุณากดส่งข้อความเดิมอีกครั้ง", 'ai-message');
-                        if (typeof liff !== "undefined" && liff.isLoggedIn()) {
-                            liff.logout();
-                        }
-                        liff.login({ redirectUri: window.location.href });
+                        appendMessage("🔄 การยืนยันตัวตนกับ AI ต้องต่ออายุ กรุณากดส่งข้อความเดิมอีกครั้ง โดยไม่จำเป็นต้องออกจากระบบ LINE", 'ai-message');
                         return;
                     } catch (reauthError) {
                         console.error("LINE re-authentication error:", reauthError);
@@ -4694,6 +4753,7 @@ ${memoryText}
         }
 
         function logoutFromLine() {
+            sessionStorage.removeItem(AI_LOGIN_SESSION_KEY);
             if (typeof liff !== "undefined" && liff.isLoggedIn()) {
                 liff.logout();
             }
@@ -4772,6 +4832,10 @@ ${memoryText}
                 };
                 localStorage.setItem("persistentAdminUser", JSON.stringify(currentAdminUser));
                 updateAdminAuthBarUI(currentAdminUser);
+
+                // เตรียม AI Login Session หนึ่งครั้งหลังตรวจสอบสิทธิ์แอดมินสำเร็จ
+                // หาก AI Backend ไม่พร้อม จะลองสร้างใหม่เมื่อผู้ใช้ส่งข้อความครั้งถัดไป
+                ensureAILoginSession(false).catch(err => console.warn('AI Login Session initialization:', err));
                 
                 // สั่งประมวลผลเช็กงานทันทีหลังจากตรวจสอบสิทธิ์ล็อกอินสำเร็จ
                 setTimeout(() => checkAndNotifyAdminQueue(), 1200);
